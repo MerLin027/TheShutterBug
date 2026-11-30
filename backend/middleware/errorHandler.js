@@ -13,9 +13,26 @@
  * logic, not error handling. To raise one from deeper code, set `err.status`.
  */
 
-/** JSON 404 for unmatched paths — Express's default is an HTML page. */
+/**
+ * JSON 404 for unmatched paths — Express's default is an HTML page. A fixed
+ * message: it used to repeat the method and URL back, which reflects
+ * whatever a caller put in the path (hardening, 2026-11-30).
+ */
 export const notFound = (req, res) => {
-  res.status(404).json({ message: `Not found — ${req.method} ${req.originalUrl}` });
+  res.status(404).json({ message: 'Not found' });
+};
+
+/**
+ * Errors from express.json (body-parser) carry a `type` and a message that
+ * quotes the caller's input or the parser's internals ("Unexpected token }
+ * in JSON at position 5"). Say what went wrong in our own words instead.
+ */
+const BODY_ERRORS = {
+  'entity.parse.failed': 'The request body is not valid JSON',
+  'entity.too.large': 'The request is too large',
+  'encoding.unsupported': 'Unsupported request encoding',
+  'charset.unsupported': 'Unsupported request charset',
+  'request.aborted': 'The request was cut short',
 };
 
 // The 4-argument signature is what marks this as an error handler to Express —
@@ -67,10 +84,14 @@ export const errorHandler = (err, req, res, next) => {
     return res.status(400).json({ message });
   }
 
-  // A status set deliberately upstream (e.g. the Cloudinary fileFilter).
+  // A 4xx raised upstream. Body-parser's get a fixed message (BODY_ERRORS);
+  // the rest are ours (e.g. the Cloudinary fileFilter), written for people.
   const status = err.status || err.statusCode;
   if (status && status < 500) {
-    return res.status(status).json({ message: err.message || 'Bad Request' });
+    if (typeof err.type === 'string') {
+      return res.status(status).json({ message: BODY_ERRORS[err.type] || 'Bad request' });
+    }
+    return res.status(status).json({ message: err.message || 'Bad request' });
   }
 
   // Anything else is a genuine server fault. The detail goes to the Render

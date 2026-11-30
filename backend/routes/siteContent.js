@@ -1,5 +1,5 @@
 import express from 'express';
-import SiteContent, { DEFAULTS } from '../models/SiteContent.js';
+import SiteContent, { DEFAULTS, HERO_ALT_MAX } from '../models/SiteContent.js';
 import { protect } from '../middleware/auth.js';
 import {
   upload,
@@ -9,7 +9,7 @@ import {
   PROTECTED_TYPE,
 } from '../config/cloudinary.js';
 
-const router = express.Router();
+const router = express.Router({ caseSensitive: true }); // see server.js
 
 // What a client sees is decided by the model's toJSON (models/SiteContent.js):
 // the hero's public_id, type and stored URL never leave the server.
@@ -127,12 +127,16 @@ router.put('/', protect, async (req, res) => {
   //
   // runValidators means a bad value throws a ValidationError; that is mapped
   // to a 400 (with the field messages) by middleware/errorHandler.js.
-  const content = await SiteContent.findOneAndUpdate({}, update, {
-    returnDocument: 'after',
-    upsert: true,
-    runValidators: true,
-    setDefaultsOnInsert: true,
-  });
+  const options = { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true };
+  let content;
+  try {
+    content = await SiteContent.findOneAndUpdate({}, update, options);
+  } catch (err) {
+    // Two first-ever saves raced and the other created the document (the
+    // singleton index refused a second one): it exists now, so update it.
+    if (err?.code !== 11000) throw err;
+    content = await SiteContent.findOneAndUpdate({}, update, { ...options, upsert: false });
+  }
 
   res.status(200).json(content);
 });
@@ -149,10 +153,15 @@ router.post('/hero', protect, upload.single('image'), async (req, res, next) => 
     return res.status(400).json({ message: 'Please choose an image file' });
   }
 
-  // Checked before the upload: a missing description costs nothing.
+  // Checked before the upload: a bad description costs nothing. The length
+  // used to be caught only by the schema, after the file had gone to
+  // Cloudinary and had to be deleted again (hardening, 2026-11-30).
   const alt = typeof req.body.alt === 'string' ? req.body.alt.trim() : '';
   if (!alt) {
     return res.status(400).json({ message: 'Please describe the photograph (alt text)' });
+  }
+  if (alt.length > HERO_ALT_MAX) {
+    return res.status(400).json({ message: `Image description must be ${HERO_ALT_MAX} characters or fewer` });
   }
 
   // Stored as a protected asset (D10); multer only held it in memory.
@@ -161,8 +170,15 @@ router.post('/hero', protect, upload.single('image'), async (req, res, next) => 
   try {
     const previous = await SiteContent.findOne({}).select('heroImageId heroImageType');
 
+    // Replace only the hero we just read. Two uploads at once both read the
+    // same previous hero; without this condition the slower one overwrote
+    // the faster one's, whose asset then belonged to nothing (hardening,
+    // 2026-11-30). `$in: [null, '']` also matches a document with no field.
+    const filter = previous
+      ? { _id: previous._id, heroImageId: previous.heroImageId ? previous.heroImageId : { $in: [null, ''] } }
+      : {};
     const content = await SiteContent.findOneAndUpdate(
-      {},
+      filter,
       {
         heroImageUrl: stored.secure_url,
         heroImageId: stored.public_id,
@@ -170,8 +186,14 @@ router.post('/hero', protect, upload.single('image'), async (req, res, next) => 
         heroImageFormat: stored.format || '',
         heroImageAlt: alt,
       },
-      { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true }
+      { returnDocument: 'after', upsert: !previous, runValidators: true, setDefaultsOnInsert: true }
     );
+
+    if (!content) {
+      // Another upload replaced the hero in the meantime; this one lost.
+      await releaseAsset(stored.public_id, PROTECTED_TYPE, 'hero replaced by another upload at the same time');
+      return res.status(409).json({ message: 'The photograph was changed at the same moment. Please try again.' });
+    }
 
     // Only after the new one is saved: release the hero it replaced. Never
     // the default placeholder (no id), and never the asset just saved.

@@ -9,7 +9,7 @@ import Spinner from "@/components/Spinner";
 import { StudioBoot } from "@/components/StudioSkeletons";
 import SessionsSection from "./SessionsSection";
 
-/** In step with PASSWORD_MIN in backend/routes/auth.js. */
+/** In step with PASSWORD_MIN in backend/config/passwordPolicy.js. */
 const PASSWORD_MIN = 12;
 
 /**

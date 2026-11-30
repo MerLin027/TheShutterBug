@@ -31,6 +31,9 @@ const adminUserSchema = new mongoose.Schema({
       sid: { type: String, required: true },
       createdAt: { type: Date, required: true },
       lastSeen: { type: Date, required: true },
+      // Wrong current passwords in a row on Studio → Account; at 5 the
+      // session ends (routes/auth.js, hardening 2026-11-30).
+      pwFailures: { type: Number, default: 0 },
     }],
     default: [],
   },

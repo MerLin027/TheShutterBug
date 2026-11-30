@@ -208,6 +208,7 @@ export default function AboutClient() {
               value={imageUrl}
               onChange={(e) => setImageUrl(e.target.value)}
               disabled={saving}
+              maxLength={2048}
               placeholder="https://"
               aria-describedby="account-image-hint"
               className="field"

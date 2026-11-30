@@ -11,7 +11,8 @@
  *
  *   node --env-file=.env scripts/protectImages.js            # dry run: lists what would change
  *   node --env-file=.env scripts/protectImages.js --apply    # do it
- *   node --env-file=.env scripts/protectImages.js --revert   # back to public `upload`
+ *   node --env-file=.env scripts/protectImages.js --revert --yes-make-originals-public
+ *                                                            # back to public `upload`
  *
  * Safe to re-run: rows already at the target type are skipped. One asset at
  * a time, and each row is updated only after its rename succeeds, so a
@@ -24,6 +25,19 @@ import SiteContent from '../models/SiteContent.js';
 
 const apply = process.argv.includes('--apply');
 const revert = process.argv.includes('--revert');
+
+// Reverting makes every original public again, and since 2026-11-30 the
+// API stops showing any photo that isn't protected (signedImageSet), so a
+// revert also empties the gallery. It needs a second, explicit flag.
+if (revert && !process.argv.includes('--yes-make-originals-public')) {
+  console.error(
+    '--revert makes every original photograph publicly downloadable, and the site stops\n' +
+      'showing them until they are protected again. If you really mean it, add\n' +
+      '--yes-make-originals-public. Nothing was changed.'
+  );
+  process.exit(1);
+}
+
 const from = revert ? 'authenticated' : 'upload';
 const to = revert ? 'upload' : 'authenticated';
 const live = apply || revert;

@@ -143,11 +143,23 @@ credentials only warn, since reads still work; the server also pings Cloudinary
 once at startup so bad credentials show up in the log instead of surfacing as a
 mysterious upload failure days later.
 
-Create the admin user once:
+Create the admin user once (the password must follow the same rule as the
+Studio's: 12 to 72 characters, not containing the email name):
 
 ```bash
 node scripts/seedAdmin.js
 ```
+
+Maintenance scripts (read-only unless a flag says otherwise):
+
+```bash
+node --env-file=.env scripts/findOrphans.js     # Cloudinary assets no photo uses; --delete removes them
+node --env-file=.env scripts/protectImages.js   # photos not yet protected; --apply protects them
+```
+
+`protectImages.js --revert` makes every original public again and empties the
+gallery (the API only serves protected photos), so it also needs
+`--yes-make-originals-public`.
 
 ### Frontend
 
@@ -206,7 +218,7 @@ backend/
   middleware/                   JWT guard, central error handler
   models/                       Photo, Contact, SiteContent, AdminUser
   routes/                       photos, contact, auth, siteContent
-  scripts/seedAdmin.js
+  scripts/                      seedAdmin, protectImages, findOrphans
 ```
 
 ---
@@ -220,6 +232,8 @@ Two things worth knowing:
 
 - **Environment variables on both hosts are set in their dashboards.** A git push
   cannot carry a credential change to production.
+- **Both hosts install exactly what the lockfiles record** (`npm ci`): Render
+  through its build command, Vercel through `vercel.json`.
 - **`PROXY_KEY` must hold the same value on Vercel and Render.** The site's
   proxy (`src/proxy.ts`) passes on the visitor's address with it, and the API
   only trusts that address (for its rate limits) when the key matches.

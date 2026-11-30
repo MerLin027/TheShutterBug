@@ -5,7 +5,12 @@ import mongoose from 'mongoose';
  * was written out twice — here and in routes/contact.js — which is two places
  * to change and one place to forget.
  */
-export const EMAIL_REGEX = /^\S+@\S+\.\S+$/;
+//
+// Linear time (hardening, 2026-11-30): the domain is dot-free labels joined
+// by single dots, so the engine never has to try different places to split
+// it. The old /^\S+@\S+\.\S+$/ backtracked polynomially and was safe only
+// because every caller capped the length first.
+export const EMAIL_REGEX = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 
 /** Length caps; the contact form enforces the same in the browser. */
 export const CONTACT_MAX = { name: 100, email: 254, message: 5000 };

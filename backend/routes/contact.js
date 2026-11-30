@@ -4,7 +4,7 @@ import Contact, { EMAIL_REGEX, CONTACT_MAX } from '../models/Contact.js';
 import { contactLimiter } from '../middleware/rateLimit.js';
 import { protect } from '../middleware/auth.js';
 
-const router = express.Router();
+const router = express.Router({ caseSensitive: true }); // see server.js
 
 /** New messages are refused once the inbox holds this many. */
 const INBOX_MAX = 500;

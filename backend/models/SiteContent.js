@@ -40,22 +40,41 @@ export const DEFAULTS = {
 
 export const HERO_ALT_MAX = 300;
 export const WORK_STATEMENT_MAX = 1000;
+// The Studio's About fields already stop here (AboutClient.tsx); the server
+// now does too (hardening, 2026-11-30), so the API can't store more.
+export const QUOTE_MAX = 200;
+export const BIO_MAX = 5000;
+export const ABOUT_URL_MAX = 2048;
 
 const siteContentSchema = new mongoose.Schema({
+  // There is exactly one of these documents. The unique index makes a
+  // second impossible even if two first-ever saves race (each upserts with
+  // filter {}); routes/siteContent.js retries the loser as an update. A
+  // document from before this field indexes as null and still counts as
+  // the one.
+  singleton: {
+    type: String,
+    default: 'site',
+    immutable: true,
+    unique: true,
+  },
   quote: {
     type: String,
     trim: true,
+    maxlength: [QUOTE_MAX, `The heading must be ${QUOTE_MAX} characters or fewer`],
     default: DEFAULTS.quote,
   },
   bio: {
     // Paragraphs are separated by a blank line; the About page splits on
     // /\n\s*\n/ and maps each chunk to its own <p>.
     type: String,
+    maxlength: [BIO_MAX, `The bio must be ${BIO_MAX} characters or fewer`],
     default: DEFAULTS.bio,
   },
   aboutImageUrl: {
     type: String,
     trim: true,
+    maxlength: [ABOUT_URL_MAX, `The portrait address must be ${ABOUT_URL_MAX} characters or fewer`],
     default: DEFAULTS.aboutImageUrl,
   },
   heroImageUrl: {
@@ -120,6 +139,7 @@ const siteContentSchema = new mongoose.Schema({
       delete ret.heroImageId;
       delete ret.heroImageType;
       delete ret.heroImageFormat;
+      delete ret.singleton;
       delete ret.__v;
       return ret;
     }

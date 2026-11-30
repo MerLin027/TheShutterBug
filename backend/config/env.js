@@ -29,6 +29,32 @@ if (missing.length > 0) {
   process.exit(1);
 }
 
+// JWT_SECRET must be a real secret (hardening, 2026-11-30). Anyone who knows
+// it can sign their own session. The .env.example placeholder is refused
+// outright; a short one only warns, so an existing deploy can't be taken
+// down by this check. Generate one with:
+//   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+const JWT_PLACEHOLDER = 'your_jwt_secret_here';
+if (process.env.JWT_SECRET === JWT_PLACEHOLDER) {
+  console.error('JWT_SECRET is still the .env.example placeholder. Set a random secret. Refusing to start.');
+  process.exit(1);
+}
+if (process.env.JWT_SECRET.length < 32) {
+  console.error(
+    `WARNING: JWT_SECRET is only ${process.env.JWT_SECRET.length} characters. ` +
+      'Use at least 32 random characters (see config/env.js).'
+  );
+}
+
+// Without PROXY_KEY the API can't tell visitors apart behind the site's
+// proxy, so every visitor shares one sign-in and contact limit (src/proxy.ts).
+if (process.env.NODE_ENV === 'production' && !process.env.PROXY_KEY) {
+  console.error(
+    'WARNING: PROXY_KEY is not set. Every visitor will share one rate limit. ' +
+      'Set the same value on Render and Vercel.'
+  );
+}
+
 const CLOUDINARY_KEYS = [
   'CLOUDINARY_CLOUD_NAME',
   'CLOUDINARY_API_KEY',

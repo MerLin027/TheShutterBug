@@ -17,6 +17,7 @@ dotenv.config(); // Load .env before any other import reads process.env
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import AdminUser from '../models/AdminUser.js';
+import { passwordProblem } from '../config/passwordPolicy.js';
 
 const { MONGODB_URI, ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
 
@@ -27,6 +28,12 @@ if (!MONGODB_URI) {
 }
 if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
   console.error('❌  ADMIN_EMAIL and ADMIN_PASSWORD must both be set. Aborting.');
+  process.exit(1);
+}
+// Same rule as changing the password in the Studio (config/passwordPolicy.js).
+const problem = passwordProblem(ADMIN_PASSWORD, ADMIN_EMAIL);
+if (problem) {
+  console.error(`❌  ADMIN_PASSWORD: ${problem}. Aborting.`);
   process.exit(1);
 }
 

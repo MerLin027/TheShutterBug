@@ -20,9 +20,12 @@ import {
   DEVICE_MAX_MS,
   MAX_DEVICES,
   DEVICE_MAX_FAILURES,
+  SESSION_IDLE_MS,
+  SESSION_MAX_MS,
 } from '../config/sessions.js';
+import { passwordProblem } from '../config/passwordPolicy.js';
 
-const router = express.Router();
+const router = express.Router({ caseSensitive: true }); // see server.js
 
 // Every answer here is about a session (it sets, reads or clears the cookie),
 // so none may be cached (S2, as in middleware/auth.js).
@@ -110,12 +113,11 @@ async function deviceFailed(user, hash) {
 const SALT_ROUNDS = 12;
 const DUMMY_HASH = bcrypt.hashSync(Math.random().toString(36), SALT_ROUNDS);
 
-/** New-password rule: length is what matters (NIST SP 800-63B). */
-export const PASSWORD_MIN = 12;
-/** Longest input accepted at all (sign-in, current password). */
+/** Longest input accepted at all (sign-in, current password). The rule for
+ *  a NEW password is in config/passwordPolicy.js. */
 const PASSWORD_MAX = 200;
-/** What bcrypt actually checks; a new password must fit inside it. */
-const BCRYPT_MAX_BYTES = 72;
+/** Wrong current passwords in a row before the session is ended. */
+const CURRENT_PASSWORD_TRIES = 5;
 
 // @route   POST /api/auth/login
 // @desc    Sign in: sets the session cookie
@@ -212,8 +214,12 @@ router.get('/me', protect, (req, res) => {
 //   "session over" and signs the owner out, which a typo shouldn't do.
 // - Any change bumps tokenVersion and keeps only a fresh session for this
 //   browser, which signs out every other one.
-// - Rate-limited like login, so the current-password check can't be used to
-//   guess the password from a hijacked session.
+// - Rate-limited per address, and CURRENT_PASSWORD_TRIES wrong current
+//   passwords in a row end this session (hardening, 2026-11-30): someone
+//   holding a stolen session could otherwise spread guesses across many
+//   addresses for as long as the session lived. It has its own counter on
+//   purpose; counting these toward login's global pause would let one
+//   session holder pause sign-in for everyone.
 router.put('/credentials', credentialsLimiter, protect, async (req, res) => {
   const { currentPassword, email, newPassword } = req.body;
 
@@ -229,9 +235,25 @@ router.put('/credentials', credentialsLimiter, protect, async (req, res) => {
 
   const user = await AdminUser.findById(req.user._id);
   if (!user || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
+    const after = await AdminUser.findOneAndUpdate(
+      { _id: req.user._id, 'sessions.sid': req.sessionId },
+      { $inc: { 'sessions.$.pwFailures': 1 } },
+      { returnDocument: 'after', projection: { sessions: 1 } }
+    );
+    const tries = after?.sessions?.find((s) => s.sid === req.sessionId)?.pwFailures ?? CURRENT_PASSWORD_TRIES;
+    if (tries >= CURRENT_PASSWORD_TRIES) {
+      await AdminUser.updateOne({ _id: req.user._id }, { $pull: { sessions: { sid: req.sessionId } } });
+      clearSessionCookie(res);
+      securityEvent(req, 'credentials.locked', { reason: `${tries} wrong current passwords; session ended` });
+      return res.status(401).json({ message: 'Too many wrong passwords. You have been signed out; please sign in again.' });
+    }
     securityEvent(req, 'credentials.failed', { reason: 'wrong current password' });
     return res.status(403).json({ message: 'Your current password is incorrect' });
   }
+  await AdminUser.updateOne(
+    { _id: req.user._id, 'sessions.sid': req.sessionId },
+    { $set: { 'sessions.$.pwFailures': 0 } }
+  );
 
   const nextEmail = typeof email === 'string' ? email.trim().toLowerCase() : user.email;
   const emailChanged = nextEmail !== user.email;
@@ -246,18 +268,8 @@ router.put('/credentials', credentialsLimiter, protect, async (req, res) => {
   }
 
   if (passwordChanged) {
-    if (newPassword.length < PASSWORD_MIN) {
-      return res.status(400).json({ message: `The new password must be at least ${PASSWORD_MIN} characters` });
-    }
-    // bcrypt reads only the first 72 bytes and silently ignores the rest, so
-    // a longer passphrase was really just its first 72 bytes (2026-11-21
-    // audit). Bytes, not characters: an accented letter or emoji is 2–4.
-    if (Buffer.byteLength(newPassword, 'utf8') > BCRYPT_MAX_BYTES) {
-      return res.status(400).json({ message: `The new password must be ${BCRYPT_MAX_BYTES} characters or fewer` });
-    }
-    if (newPassword.toLowerCase().includes(nextEmail.split('@')[0]) && nextEmail.split('@')[0].length >= 4) {
-      return res.status(400).json({ message: "The new password can't contain your email name" });
-    }
+    const problem = passwordProblem(newPassword, nextEmail); // config/passwordPolicy.js
+    if (problem) return res.status(400).json({ message: problem });
     if (await bcrypt.compare(newPassword, user.passwordHash)) {
       return res.status(400).json({ message: 'The new password is the same as the current one' });
     }
@@ -293,8 +305,15 @@ router.put('/credentials', credentialsLimiter, protect, async (req, res) => {
 // @desc    How many browsers are signed in (for Studio -> Account)
 // @access  Private
 router.get('/sessions', protect, async (req, res) => {
+  // Live sessions only: ended ones can sit in the list until something
+  // prunes them, and used to be counted (hardening, 2026-11-30).
   const user = await AdminUser.findById(req.user._id).select('sessions');
-  res.json({ count: user?.sessions?.length ?? 0 });
+  const now = Date.now();
+  const live = (user?.sessions ?? []).filter(
+    (s) => now - new Date(s.lastSeen).getTime() <= SESSION_IDLE_MS &&
+      now - new Date(s.createdAt).getTime() <= SESSION_MAX_MS
+  );
+  res.json({ count: live.length });
 });
 
 // @route   POST /api/auth/logout
@@ -302,6 +321,8 @@ router.get('/sessions', protect, async (req, res) => {
 // @access  Private
 router.post('/logout', protect, async (req, res) => {
   await AdminUser.updateOne({ _id: req.user._id }, { $pull: { sessions: { sid: req.sessionId } } });
+  // Tidy away any sessions that have ended on their own, too.
+  await AdminUser.updateOne({ _id: req.user._id }, { $pull: { sessions: endedSessions() } });
   clearSessionCookie(res);
   securityEvent(req, 'logout');
   res.json({ message: 'Signed out' });

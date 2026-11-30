@@ -4,7 +4,7 @@ import Photo, { CATEGORIES, PHOTO_TEXT_MAX } from '../models/Photo.js';
 import { protect } from '../middleware/auth.js';
 import { upload, uploadImage, releaseAsset, PROTECTED_TYPE } from '../config/cloudinary.js';
 
-const router = express.Router();
+const router = express.Router({ caseSensitive: true }); // see server.js
 
 // A reorder covers what the Studio grid is currently showing. A cap keeps a
 // malformed or hostile payload from turning into an unbounded bulkWrite.
@@ -38,6 +38,26 @@ function metaError({ caption, location, tags }) {
     const list = parseTags(tags);
     if (list.length > PHOTO_TEXT_MAX.tags) return `At most ${PHOTO_TEXT_MAX.tags} tags`;
     if (list.some((t) => t.length > PHOTO_TEXT_MAX.tag)) return `Each tag must be ${PHOTO_TEXT_MAX.tag} characters or fewer`;
+  }
+  return null;
+}
+
+/**
+ * position and aspectRatio on upload and edit (hardening, 2026-11-30). The
+ * edit route used to store whatever parseInt/parseFloat made of them: NaN
+ * failed later, but "Infinity", a negative ratio or a huge position saved
+ * and broke the gallery layout.
+ */
+const POSITION_MAX = 1_000_000;
+const RATIO_MAX = 20;
+function numberError({ position, aspectRatio }) {
+  if (position !== undefined) {
+    const n = Number(position);
+    if (!Number.isInteger(n) || n < 0 || n > POSITION_MAX) return 'Invalid position';
+  }
+  if (aspectRatio !== undefined) {
+    const r = Number(aspectRatio);
+    if (!Number.isFinite(r) || r <= 0 || r > RATIO_MAX) return 'Invalid aspect ratio';
   }
   return null;
 }
@@ -154,14 +174,8 @@ router.post('/', protect, upload.single('image'), async (req, res, next) => {
   if (!CATEGORIES.includes(req.body.category)) {
     return res.status(400).json({ message: `Choose a category: ${CATEGORIES.join(', ')}` });
   }
-  const badMeta = metaError(req.body);
+  const badMeta = metaError(req.body) || numberError(req.body);
   if (badMeta) return res.status(400).json({ message: badMeta });
-  if (req.body.aspectRatio !== undefined) {
-    const ratio = parseFloat(req.body.aspectRatio);
-    if (!Number.isFinite(ratio) || ratio <= 0) {
-      return res.status(400).json({ message: 'Invalid aspect ratio' });
-    }
-  }
 
   // multer holds the file in memory; it reaches Cloudinary only here, after
   // auth, the image-type check and the checks above, and is stored as a
@@ -221,7 +235,7 @@ router.put('/:id', protect, async (req, res) => {
 
   const { category, tags, caption, location, position, isFeatured, aspectRatio } = req.body;
 
-  const badMeta = metaError(req.body);
+  const badMeta = metaError(req.body) || numberError(req.body);
   if (badMeta) return res.status(400).json({ message: badMeta });
   if (category !== undefined && !CATEGORIES.includes(category)) {
     return res.status(400).json({ message: `Choose a category: ${CATEGORIES.join(', ')}` });

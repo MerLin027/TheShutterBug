@@ -18,6 +18,13 @@ connectDB();
 
 const app = express();
 
+// Paths match exactly, case included (hardening, 2026-11-30). Express
+// ignores case by default, but the site's proxy (src/proxy.ts) matches
+// exactly: /api/Contact reached the contact route without the visitor's
+// address, so it was rate-limited under Vercel's address instead. Must be
+// set before the first app.use; each router sets caseSensitive itself.
+app.set('case sensitive routing', true);
+
 // Render terminates TLS at one proxy hop. Trusting exactly one hop makes
 // req.ip the visitor's address (the rate limiter keys on it) without letting
 // a client spoof it through extra X-Forwarded-For entries.
