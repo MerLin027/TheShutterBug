@@ -108,7 +108,14 @@ const siteContentSchema = new mongoose.Schema({
     transform(doc, ret) {
       if (doc.heroImageId) {
         ret.heroImages = signedImageSet(doc.heroImageId, doc.heroImageType);
-        delete ret.heroImageUrl;
+        // Never the stored URL of an upload. If the asset isn't protected,
+        // signedImageSet refuses it, and Home shows the built-in placeholder.
+        if (ret.heroImages) {
+          delete ret.heroImageUrl;
+        } else {
+          delete ret.heroImages;
+          ret.heroImageUrl = DEFAULTS.heroImageUrl;
+        }
       }
       delete ret.heroImageId;
       delete ret.heroImageType;
