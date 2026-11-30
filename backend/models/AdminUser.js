@@ -33,6 +33,20 @@ const adminUserSchema = new mongoose.Schema({
       lastSeen: { type: Date, required: true },
     }],
     default: [],
+  },
+  // Browsers the owner has signed in on (security audit 2026-11-30, fix #2;
+  // config/sessions.js). Only a SHA-256 hash of each device token is kept.
+  // A known browser may still sign in while sign-in is paused for too many
+  // failures. At most MAX_DEVICES.
+  devices: {
+    type: [{
+      _id: false,
+      hash: { type: String, required: true },
+      createdAt: { type: Date, required: true },
+      lastUsed: { type: Date, required: true },
+      failures: { type: Number, default: 0 },
+    }],
+    default: [],
   }
 }, { timestamps: true });
 

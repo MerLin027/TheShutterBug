@@ -18,6 +18,18 @@ interface ContactMessage {
   createdAt: string;
 }
 
+interface MessagePage {
+  messages: ContactMessage[];
+  total: number;
+  nextBefore: string | null;
+}
+
+/** The API pages messages since 2026-11-30; before that it sent a plain
+ *  array. Accept both, so the Studio works while Vercel and Render deploy. */
+function toPage(data: MessagePage | ContactMessage[]): MessagePage {
+  return Array.isArray(data) ? { messages: data, total: data.length, nextBefore: null } : data;
+}
+
 function formatDate(iso: string) {
   return new Date(iso).toLocaleString("en-US", {
     month: "short",
@@ -33,6 +45,12 @@ export default function MessagesClient() {
   const { signedIn, ready, signOut } = useAdminToken();
 
   const [messages, setMessages] = useState<ContactMessage[]>([]);
+  // The API sends one page at a time (newest first): how many there are in
+  // all, and where the next, older page starts (null = no more).
+  const [total, setTotal] = useState(0);
+  const [nextBefore, setNextBefore] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>("");
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -62,14 +80,42 @@ export default function MessagesClient() {
         setError("Failed to load messages. Please try again.");
         return;
       }
-      const data: ContactMessage[] = await res.json();
-      setMessages(data);
+      const data = toPage(await res.json());
+      setMessages(data.messages);
+      setTotal(data.total);
+      setNextBefore(data.nextBefore);
+      setMoreError("");
     } catch {
       setError("Network error. Could not fetch messages.");
     } finally {
       setLoading(false);
     }
   }, [signedIn, signOut]);
+
+  async function loadMore() {
+    if (!signedIn || !nextBefore) return;
+    setLoadingMore(true);
+    setMoreError("");
+    try {
+      const res = await fetch(apiUrl(`/api/contact?before=${encodeURIComponent(nextBefore)}`));
+      if (res.status === 401) {
+        signOut();
+        return;
+      }
+      if (!res.ok) {
+        setMoreError("Couldn't load older messages. Please try again.");
+        return;
+      }
+      const data = toPage(await res.json());
+      setMessages((prev) => [...prev, ...data.messages.filter((m) => !prev.some((p) => p._id === m._id))]);
+      setTotal(data.total);
+      setNextBefore(data.nextBefore);
+    } catch {
+      setMoreError("Network error. Couldn't load older messages.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -105,6 +151,7 @@ export default function MessagesClient() {
       // Drop it locally rather than refetching — the list is already correct
       // and a refetch would flash the skeleton for a single-row change.
       setMessages((prev) => prev.filter((m) => m._id !== deletingMessage._id));
+      setTotal((n) => Math.max(0, n - 1));
       if (expanded === deletingMessage._id) setExpanded(null);
       setDeletingMessage(null);
     } catch {
@@ -125,7 +172,7 @@ export default function MessagesClient() {
         count={
           loading || error
             ? undefined
-            : `${messages.length} ${messages.length === 1 ? "message" : "messages"}`
+            : `${total} ${total === 1 ? "message" : "messages"}`
         }
       >
         <button
@@ -231,6 +278,26 @@ export default function MessagesClient() {
               );
             })}
           </ul>
+        )}
+
+        {!loading && !error && nextBefore && (
+          <div className="mt-8 flex flex-col items-center gap-3">
+            <button
+              type="button"
+              onClick={loadMore}
+              disabled={loadingMore}
+              aria-busy={loadingMore}
+              className="btn btn-quiet"
+            >
+              {loadingMore && <Spinner />}
+              Load older messages
+            </button>
+            {moreError && (
+              <p role="alert" className="msg-in text-body-md text-error">
+                {moreError}
+              </p>
+            )}
+          </div>
         )}
       </div>
 

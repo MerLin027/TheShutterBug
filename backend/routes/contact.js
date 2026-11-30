@@ -1,9 +1,18 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import Contact, { EMAIL_REGEX, CONTACT_MAX } from '../models/Contact.js';
 import { contactLimiter } from '../middleware/rateLimit.js';
 import { protect } from '../middleware/auth.js';
 
 const router = express.Router();
+
+/** New messages are refused once the inbox holds this many. */
+const INBOX_MAX = 500;
+/** ...or once this many arrived in the last day, from anyone. */
+const DAILY_MAX = 50;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Messages per page in the Studio. */
+const PAGE_MAX = 50;
 
 // @route   POST /api/contact
 // @desc    Submit a new contact message
@@ -42,6 +51,20 @@ router.post('/', contactLimiter, async (req, res) => {
     return res.status(400).json({ message: 'Please enter a valid email address' });
   }
 
+  // Caps across all senders (security audit 2026-11-30, fix #4). The
+  // per-address limit alone let anyone with many addresses fill the inbox
+  // and the database without end. A portfolio gets a few messages a day.
+  const [stored, lastDay] = await Promise.all([
+    Contact.estimatedDocumentCount(),
+    Contact.countDocuments({ createdAt: { $gt: new Date(Date.now() - DAY_MS) } }),
+  ]);
+  if (stored >= INBOX_MAX || lastDay >= DAILY_MAX) {
+    console.warn(`[contact] refused: ${stored} stored, ${lastDay} in the last day (caps ${INBOX_MAX} / ${DAILY_MAX})`);
+    return res.status(429).json({
+      message: "The inbox can't take more messages right now. Please try again later.",
+    });
+  }
+
   await Contact.create(fields);
 
   // Only an acknowledgement goes back — echoing the stored document handed
@@ -49,12 +72,44 @@ router.post('/', contactLimiter, async (req, res) => {
   res.status(201).json({ message: 'Message received' });
 });
 
-// @route   GET /api/contact
-// @desc    Get all contact messages (newest first)
+// @route   GET /api/contact?limit=50&before=<cursor>
+// @desc    One page of messages, newest first:
+//          { messages, total, nextBefore }. Pass nextBefore back as `before`
+//          for the next (older) page; null means there are no more.
 // @access  Private (Admin only)
+//
+// It used to return every message in one response, so a flooded inbox could
+// run the server out of memory when the Studio opened (audit fix #4).
 router.get('/', protect, async (req, res) => {
-  const messages = await Contact.find({}).sort({ createdAt: -1 });
-  res.status(200).json(messages);
+  const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || PAGE_MAX, 1), PAGE_MAX);
+
+  // The cursor is "<createdAt ms>_<id>" of the last message shown: the next
+  // page is everything older (ties on the same millisecond broken by _id).
+  let filter = {};
+  if (req.query.before !== undefined) {
+    const m = typeof req.query.before === 'string' && /^(\d{1,15})_([0-9a-f]{24})$/i.exec(req.query.before);
+    if (!m) return res.status(400).json({ message: 'Invalid page cursor' });
+    const at = new Date(Number(m[1]));
+    const id = new mongoose.Types.ObjectId(m[2]);
+    filter = { $or: [{ createdAt: { $lt: at } }, { createdAt: at, _id: { $lt: id } }] };
+  }
+
+  // One extra row says whether there's another page.
+  const [rows, total] = await Promise.all([
+    Contact.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(limit + 1)
+      .select('name email message createdAt')
+      .lean(),
+    Contact.estimatedDocumentCount(),
+  ]);
+  const messages = rows.slice(0, limit);
+  const last = messages[messages.length - 1];
+  res.status(200).json({
+    messages,
+    total,
+    nextBefore: rows.length > limit ? `${new Date(last.createdAt).getTime()}_${last._id}` : null,
+  });
 });
 
 // @route   DELETE /api/contact/:id

@@ -32,4 +32,8 @@ const contactSchema = new mongoose.Schema({
   },
 }, { timestamps: true });
 
+// For the Studio's newest-first pages and the "messages in the last day" cap
+// (routes/contact.js).
+contactSchema.index({ createdAt: -1, _id: -1 });
+
 export default mongoose.model('Contact', contactSchema);

@@ -39,7 +39,8 @@ export default function OverviewClient() {
   const { signedIn, email, ready, signOut } = useAdminToken();
 
   const [photos, setPhotos] = useState<ApiPhoto[] | null>(null);
-  const [messages, setMessages] = useState<Message[] | null>(null);
+  // The latest three and the total; the API pages messages (newest first).
+  const [messages, setMessages] = useState<{ messages: Message[]; total: number } | null>(null);
   const [content, setContent] = useState<Content | null>(null);
   const [failed, setFailed] = useState<{ photos?: true; messages?: true; content?: true }>({});
   const [loading, setLoading] = useState(true);
@@ -63,12 +64,13 @@ export default function OverviewClient() {
     (async () => {
       const [p, m, c] = await Promise.all([
         get<ApiPhoto[]>("/api/photos"),
-        get<Message[]>("/api/contact"),
+        get<{ messages: Message[]; total: number }>("/api/contact?limit=3"),
         get<Content>("/api/site-content"),
       ]);
       if (cancelled) return;
       setPhotos(p);
-      setMessages(m);
+      // Older API builds sent a plain array; accept it during a deploy.
+      setMessages(Array.isArray(m) ? { messages: m as Message[], total: (m as Message[]).length } : m);
       setContent(c);
       setFailed({ ...(p ? {} : { photos: true }), ...(m ? {} : { messages: true }), ...(c ? {} : { content: true }) });
       setLoading(false);
@@ -85,7 +87,7 @@ export default function OverviewClient() {
   const byCategory = CATEGORIES.map((c) => ({ c, n: photos?.filter((p) => p.category === c).length ?? 0 })).filter(
     (x) => x.n > 0
   );
-  const latest = messages?.slice(0, 3) ?? [];
+  const latest = messages?.messages.slice(0, 3) ?? [];
 
   const attention: { text: string; href: string; action: string }[] = [];
   if (content && isPlaceholder(content.aboutImageUrl))
@@ -161,7 +163,7 @@ export default function OverviewClient() {
             <h3 id="ov-messages" className="caps">Messages</h3>
             {failed.messages ? unavailable : (
               <>
-                <p className="mt-3 font-display text-[3.25rem] leading-none text-fg [font-variant-numeric:lining-nums]">{messages?.length ?? 0}</p>
+                <p className="mt-3 font-display text-[3.25rem] leading-none text-fg [font-variant-numeric:lining-nums]">{messages?.total ?? 0}</p>
                 <p className="mt-3 text-body-md text-fg-2">
                   {latest[0] ? `Latest ${shortDate(latest[0].createdAt)}` : "None yet"}
                 </p>

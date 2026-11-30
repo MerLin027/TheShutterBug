@@ -66,8 +66,8 @@ read.
 | `PUT` | `/api/photos/reorder` | admin — bulk position update |
 | `PUT` | `/api/photos/:id` | admin |
 | `DELETE` | `/api/photos/:id` | admin — removes the Cloudinary asset too |
-| `POST` | `/api/contact` | public |
-| `GET` | `/api/contact` | admin |
+| `POST` | `/api/contact` | public — 5 an hour per connection, 50 a day in all, 500 stored at most |
+| `GET` | `/api/contact` | admin — pages of 50, newest first (`?before=<nextBefore>`, `?limit=`) |
 | `DELETE` | `/api/contact/:id` | admin |
 | `POST` | `/api/auth/login` | public — sets the session cookie |
 | `GET` | `/api/auth/me` | admin — who is signed in |
@@ -91,6 +91,14 @@ request that changes something must come from the site itself (other origins
 get 403), and the API sends no CORS headers, so no other website can read its
 responses. There is no public registration route, by design: the single
 admin is seeded from the CLI.
+
+**Sign-in limits.** 5 attempts per 15 minutes per connection, and 20 failed
+attempts an hour in total, after which sign-in pauses. The failure count is
+kept in MongoDB, so a restart doesn't reset it. A browser the owner has
+signed in on before (a second `__Host-` cookie, stored only as a hash) can
+still sign in while it is paused, so nobody can lock the owner out by
+failing on purpose. "Sign out everywhere" or a password change forgets
+those browsers.
 
 ---
 
