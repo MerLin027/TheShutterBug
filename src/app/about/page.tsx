@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import SiteFooter from "@/components/SiteFooter";
 import { fetchSiteContent, splitBio } from "@/lib/data";
+import { PHOTOGRAPHER_NAME } from "@/lib/site";
 
 // A Save in Studio revalidates this immediately; 60 s is only the ceiling.
 export const metadata = { title: "About — The Shutter Bug" };
@@ -30,14 +31,14 @@ export default async function About() {
             {/* eslint-disable-next-line @next/next/no-img-element -- free-text URL from the Studio; any host */}
             <img
               src={aboutImageUrl}
-              alt="Portrait of the photographer holding a camera"
+              alt={`Portrait of ${PHOTOGRAPHER_NAME}`}
               className="hero-img object-[70%_30%]"
               decoding="async"
             />
           </div>
 
           <div className="md:col-span-7">
-            <p className="caps enter">About</p>
+            <p className="caps enter">{PHOTOGRAPHER_NAME}</p>
             <h1 className="display-title enter mt-5 max-w-[16ch]" style={{ "--i": 1 } as CSSProperties}>
               {quote}
             </h1>
