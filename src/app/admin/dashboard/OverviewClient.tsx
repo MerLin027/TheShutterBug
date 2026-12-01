@@ -230,7 +230,7 @@ export default function OverviewClient() {
           <section aria-labelledby="ov-featured" className="enter mt-16" style={{ "--i": 4 } as CSSProperties}>
             <div className="mb-4 flex items-baseline justify-between">
               <h3 id="ov-featured" className="caps">Curated Work on Home</h3>
-              <Link href="/admin/dashboard/photos?filter=featured" className="nav-link !h-auto">Edit</Link>
+              <Link href="/admin/dashboard/photos?filter=featured" className="nav-link ov-edit !h-auto">Edit</Link>
             </div>
             <ul className="grid grid-cols-3 gap-3 sm:grid-cols-6">
               {featured.slice(0, 6).map((p) => (

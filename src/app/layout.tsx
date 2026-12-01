@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Jost } from "next/font/google";
 import "./globals.css";
 import CopyGuard from "@/components/CopyGuard";
@@ -26,6 +26,13 @@ const cormorant = Cormorant_Garamond({
   variable: "--font-cormorant",
   display: "swap",
 });
+
+// The phone's address and status bars take the page colour (--color-paper)
+// instead of staying white (2026-12-01). Touch screens only: desktop
+// browsers ignore theme-color anyway, and this keeps the PC view untouched.
+export const viewport: Viewport = {
+  themeColor: [{ media: "(pointer: coarse)", color: "#100f0d" }],
+};
 
 export const metadata: Metadata = {
   title: "The Shutter Bug",

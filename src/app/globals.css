@@ -1471,6 +1471,36 @@ select.field option { background: var(--color-card); color: var(--color-fg); }
     .tab { min-width: 44px; justify-content: center; }
     /* Plain field labels (Studio, sign-in) were 11.7px too. */
     .field-label { font-size: 0.875rem; }
+
+    /* Captions (2026-12-01). The meta line ("Monochrome · Mumbai · 2026")
+       wasn't allowed to shrink, so a long one ran up to 44px past the edge
+       of the screen, and the phone zoomed the whole page out to fit it
+       (Home and Gallery; "Menu" ended up half off-screen). It now drops
+       under the title when the two don't fit on one line. */
+    .cap { flex-wrap: wrap; row-gap: 0.25rem; }
+    .cap .frame-meta { flex-shrink: 1; min-width: 0; }
+
+    /* Form fields at 16px (2026-12-01). iOS Safari zooms the page in when
+       a field under 16px is focused; these were 14–15px (contact form,
+       sign-in, every Studio form). 1px larger, and no jump on tap. */
+    input:not([type="radio"]):not([type="checkbox"]):not([type="file"]),
+    textarea,
+    select { font-size: 16px; }
+
+    /* Studio Overview's "Edit" link was 35px wide. */
+    .ov-edit { display: inline-flex; align-items: center; justify-content: flex-end; min-width: 44px; }
+}
+
+/* Phones held sideways (2026-12-01): a short screen that is also a touch
+   screen, so no desktop window ever matches. The hero's 36rem minimum
+   made it taller than the screen, which pushed the subtitle and "Enter
+   the gallery" below the fold; it now fits the screen, with the title
+   sized to the height. */
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+    .hero { min-height: 0; }
+    .hero-content .hero-title { font-size: clamp(2.5rem, 15dvh, 4.5rem); }
+    /* No room for the scroll cue under the link; it ran through the text. */
+    .scroll-cue { display: none; }
 }
 
 /* Viewer refinements (2026-11-21). Closing fades out instead of cutting. */
