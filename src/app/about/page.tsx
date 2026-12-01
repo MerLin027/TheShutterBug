@@ -38,7 +38,7 @@ export default async function About() {
           </div>
 
           <div className="md:col-span-7">
-            <p className="caps enter">{PHOTOGRAPHER_NAME}</p>
+            <p className="caps about-name enter">{PHOTOGRAPHER_NAME}</p>
             <h1 className="display-title enter mt-5 max-w-[16ch]" style={{ "--i": 1 } as CSSProperties}>
               {quote}
             </h1>

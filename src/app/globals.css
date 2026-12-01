@@ -749,6 +749,26 @@ select.field option { background: var(--color-card); color: var(--color-fg); }
     color: var(--color-fg-2);
 }
 
+/* The photographer's name above the About heading (owner's pick, option
+   B, 2026-12-01). The muted caps label read as an afterthought next to the
+   big heading: a step brighter and larger, led by a short gold rule like
+   the home eyebrow. Still a label, not a headline. `.caps.` so it also
+   wins over the phone-size rule for .caps. */
+.caps.about-name {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    font-size: 0.9375rem;
+    color: var(--color-fg-2);
+}
+.caps.about-name::before {
+    content: "";
+    flex: none;
+    width: 2.25rem;
+    height: 1px;
+    background: var(--color-accent);
+}
+
 /* Text link with an arrow and a hairline that draws across on hover. */
 .text-link {
     position: relative;
